@@ -244,6 +244,14 @@ function App() {
 
   // Dashboard statistics
   const totalOrders = orders.length;
+  const completedOrders = orders.filter(
+  (order) => order.status === "Shipped"
+).length;
+
+const completionRate =
+  totalOrders > 0
+    ? ((completedOrders / totalOrders) * 100).toFixed(1)
+    : "0.0";
 
   const notStartedCount = orders.filter(
     (order) => order.status === "Not Started"
@@ -373,6 +381,11 @@ function App() {
           <p>{shippedCount}</p>
         </div>
       </section>
+
+        <div className="summary-card">
+  <h3>Completion Rate</h3>
+  <p>{completionRate}%</p>
+</div>
 
       {/* ADD ORDER FORM */}
       <section className="order-form">

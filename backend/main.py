@@ -25,7 +25,12 @@ app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:5174",
+    ],
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
@@ -97,7 +102,7 @@ def get_current_user_id(
 # DATA MODELS
 
 class Order(BaseModel):
-    id: int
+    order_number: int = Field(gt=0)
     customer: str
     status: Literal[
         "Not Started",
@@ -268,6 +273,7 @@ def get_order_summary(
 
 # GET ALL ORDERS - ONLY THE USER'S OWN ORDERS
 
+
 @app.get("/orders")
 def get_orders(
     user_id: int = Depends(get_current_user_id),
@@ -276,7 +282,7 @@ def get_orders(
         with connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT id, customer, status
+                SELECT id, order_number, customer, status
                 FROM orders
                 WHERE owner_id = %s
                 ORDER BY id
@@ -288,11 +294,13 @@ def get_orders(
     return [
         {
             "id": row[0],
-            "customer": row[1],
-            "status": row[2],
+            "order_number": row[1],
+            "customer": row[2],
+            "status": row[3],
         }
         for row in rows
     ]
+
 
 
 # GET ONE ORDER - OWNERSHIP REQUIRED
@@ -329,7 +337,9 @@ def get_order(
 
 # CREATE ORDER - AUTOMATIC OWNER ASSIGNMENT
 
-@app.post("/orders")
+
+
+@app.post("/orders", status_code=201)
 def create_order(
     order: Order,
     user_id: int = Depends(get_current_user_id),
@@ -339,27 +349,38 @@ def create_order(
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
-                    INSERT INTO orders (id, customer, status, owner_id)
+                    INSERT INTO orders
+                        (order_number, customer, status, owner_id)
                     VALUES (%s, %s, %s, %s)
+                    RETURNING id, order_number, customer, status
                     """,
                     (
-                        order.id,
+                        order.order_number,
                         order.customer,
                         order.status,
                         user_id,
                     ),
                 )
 
+                row = cursor.fetchone()
+
     except UniqueViolation:
         raise HTTPException(
             status_code=409,
-            detail="Order already exists",
+            detail="This order number already exists in your account.",
         )
 
     return {
         "message": "Order created",
-        "order": order,
+        "order": {
+            "id": row[0],
+            "order_number": row[1],
+            "customer": row[2],
+            "status": row[3],
+        },
     }
+
+
 
 
 # UPDATE ORDER STATUS - OWNERSHIP REQUIRED
@@ -410,7 +431,7 @@ def update_order_status(
                 UPDATE orders
                 SET status = %s
                 WHERE id = %s AND owner_id = %s
-                RETURNING id, customer, status
+                RETURNING id, order_number, customer, status
                 """,
                 (
                     update.status,
@@ -425,8 +446,9 @@ def update_order_status(
         "message": "Order status updated",
         "order": {
             "id": updated_order[0],
-            "customer": updated_order[1],
-            "status": updated_order[2],
+            "order_number": updated_order[1],
+            "customer": updated_order[2],
+            "status": updated_order[3],
         },
     }
 
@@ -444,7 +466,7 @@ def delete_order(
                 """
                 DELETE FROM orders
                 WHERE id = %s AND owner_id = %s
-                RETURNING id, customer, status
+                RETURNING id, order_number, customer, status
                 """,
                 (order_id, user_id),
             )
@@ -461,7 +483,8 @@ def delete_order(
         "message": "Order deleted",
         "order": {
             "id": row[0],
-            "customer": row[1],
-            "status": row[2],
+            "order_number": row[1],
+            "customer": row[2],
+            "status": row[3],
         },
     }
