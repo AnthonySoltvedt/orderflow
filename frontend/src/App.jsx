@@ -4,6 +4,47 @@ import "./App.css";
 
 const API_URL = "http://127.0.0.1:8000";
 
+function getOrderValues(orders) {
+  const valuesByCurrency = new Map();
+
+  for (const { total_amount: amount, currency } of orders) {
+    if (amount == null || !currency) continue;
+
+    const [whole, fraction = ""] = amount.split(".");
+    const cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
+    const values = valuesByCurrency.get(currency) ?? { total: 0n, count: 0n };
+    values.total += cents;
+    values.count += 1n;
+    valuesByCurrency.set(currency, values);
+  }
+
+  return [...valuesByCurrency].sort(([a], [b]) => a.localeCompare(b)).map(
+    ([currency, { total, count }]) => {
+      const format = new Intl.NumberFormat("en-GB", {
+        style: "currency",
+        currency,
+        currencyDisplay: "code",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+
+      function formatCents(cents) {
+        return format.formatToParts(cents / 100n).map((part) =>
+          part.type === "fraction"
+            ? String(cents % 100n).padStart(2, "0")
+            : part.value
+        ).join("");
+      }
+
+      return {
+        currency,
+        total: formatCents(total),
+        average: formatCents((total + count / 2n) / count),
+      };
+    }
+  );
+}
+
 function App() {
   // Authentication
   const [token, setToken] = useState(null);
@@ -230,6 +271,7 @@ function App() {
 
   // Dashboard statistics
   const totalOrders = orders.length;
+  const orderValues = getOrderValues(orders);
 
   const notStartedCount = orders.filter(
     (order) => order.status === "Not Started"
@@ -348,6 +390,22 @@ function App() {
         <h3>Completion Rate</h3>
         <p>{completionRate}%</p>
       </div>
+
+      <section className="summary-container" aria-label="Order value statistics">
+        <div className="summary-card">
+          <h3>Total Order Value</h3>
+          {orderValues.length === 0
+            ? <p>{loadingOrders ? "Loading…" : "No priced orders yet"}</p>
+            : orderValues.map(({ currency, total }) => <p key={currency}>{total}</p>)}
+        </div>
+
+        <div className="summary-card">
+          <h3>Average Order Value</h3>
+          {orderValues.length === 0
+            ? <p>{loadingOrders ? "Loading…" : "No priced orders yet"}</p>
+            : orderValues.map(({ currency, average }) => <p key={currency}>{average}</p>)}
+        </div>
+      </section>
 
       <section className="order-form">
         <h2>Add New Order</h2>
