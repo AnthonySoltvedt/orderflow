@@ -1,5 +1,7 @@
 
 import os
+from datetime import datetime, timezone
+from getpass import getpass
 import requests
 from pathlib import Path
 from dotenv import load_dotenv
@@ -15,7 +17,9 @@ CONSUMER_KEY = os.getenv("WOOCOMMERCE_CONSUMER_KEY", "")
 CONSUMER_SECRET = os.getenv("WOOCOMMERCE_CONSUMER_SECRET", "")
 
 
-def fetch_orders(import_mode=False):
+def fetch_orders(import_mode=False, token=None):
+    if import_mode and not token:
+        raise ValueError("A Flow access token is required to import orders.")
     if not all([WOOCOMMERCE_URL, CONSUMER_KEY, CONSUMER_SECRET]):
         print("WooCommerce settings are missing.")
         return
@@ -61,20 +65,26 @@ def fetch_orders(import_mode=False):
             print(f"Order #{order['id']} is not eligible - skipped")
             continue
 
-        transformed = transform_order(order)
+        try:
+            transformed = transform_order(order)
+        except ValueError:
+            print(f"Invalid creation date for order #{order['id']} - skipped")
+            continue
 
         if not validate_order(transformed):
-            print(f"Invalid order #{transformed['id']} - skipped")
+            print(f"Invalid order #{transformed['order_number']} - skipped")
             continue
 
         if not import_mode:
             print("IMPORT PREVIEW — no database changes")
-        print(f"Order #{transformed['id']}")
+        print(f"Order #{transformed['order_number']}")
         print(f"Production status: {transformed['status']}")
         print(f"Customer name present: {bool(transformed['customer'])}")
+        print(f"Order total: {transformed['total_amount']} {transformed['currency']}")
+        print(f"Created at: {transformed['created_at']}")
         print("---")
         if import_mode:
-            import_order(transformed)
+            import_order(transformed, token)
 
 
 
@@ -86,15 +96,25 @@ def transform_order(order):
 
     customer = f"{first_name} {last_name}".strip()
 
+    created_at = order.get("date_created_gmt")
+    if created_at:
+        timestamp = datetime.fromisoformat(created_at)
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        created_at = timestamp.astimezone(timezone.utc).isoformat()
+
     return {
-        "id": order["id"],
+        "order_number": order["id"],
         "customer": customer,
-        "status": "Not Started"
+        "status": "Not Started",
+        "total_amount": order.get("total"),
+        "currency": order.get("currency"),
+        "created_at": created_at,
     }
 
 
 def validate_order(order):
-    if type(order.get("id")) is not int or order["id"] <= 0:
+    if type(order.get("order_number")) is not int or order["order_number"] <= 0:
         return False
 
     customer = order.get("customer")
@@ -126,30 +146,31 @@ def is_eligible_order(order):
     return True
 
 
-def import_order(order):
+def import_order(order, token):
     endpoint = "http://127.0.0.1:8000/orders"
 
     try:
         response = requests.post(
             endpoint,
             json=order,
+            headers={"Authorization": f"Bearer {token}"},
             timeout=30
         )
 
         if response.status_code == 201 or response.status_code == 200:
-            print(f"Order #{order['id']} imported successfully")
+            print(f"Order #{order['order_number']} imported successfully")
 
         elif response.status_code == 409:
-            print(f"Order #{order['id']} already exists - skipped")
+            print(f"Order #{order['order_number']} already exists - skipped")
 
         else:
             print(
-                f"Order #{order['id']} failed: "
+                f"Order #{order['order_number']} failed: "
                 f"HTTP {response.status_code}"
             )
 
     except requests.exceptions.RequestException as error:
-        print(f"Could not import order #{order['id']}: {error}")
+        print(f"Could not import order #{order['order_number']}: {error}")
 
 
 
@@ -163,7 +184,11 @@ if __name__ == "__main__":
         )
 
         if confirmation == "IMPORT":
-            fetch_orders(import_mode=True)
+            token = getpass("Flow access token: ").strip()
+            if token:
+                fetch_orders(import_mode=True, token=token)
+            else:
+                print("Import cancelled. No access token entered.")
         else:
             print("Import cancelled.")
     else:
