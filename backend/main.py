@@ -1,3 +1,5 @@
+import csv
+import io
 
 from decimal import Decimal
 from typing import Literal
@@ -6,10 +8,11 @@ import psycopg
 import os
 from psycopg.errors import UniqueViolation
 
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import AwareDatetime, BaseModel, EmailStr, Field
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field, ValidationError
 
 from backend.auth import (
     hash_password,
@@ -276,6 +279,104 @@ def get_order_summary(
 
 
 # GET ALL ORDERS - ONLY THE USER'S OWN ORDERS
+
+
+CSV_COLUMNS = ("order_number", "customer", "total_amount", "currency", "created_at")
+MAX_CSV_BYTES = 256 * 1024
+MAX_CSV_ROWS = 1000
+
+
+def parse_order_csv(text: str):
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    results = []
+    try:
+        header = [column.strip() for column in next(reader, [])]
+        if len(header) != len(CSV_COLUMNS) or set(header) != set(CSV_COLUMNS):
+            raise HTTPException(
+                status_code=422,
+                detail="Use these CSV headers: " + ", ".join(CSV_COLUMNS),
+            )
+
+        while True:
+            line = reader.line_num + 1
+            values = next(reader, None)
+            if values is None:
+                break
+            if not values or (len(values) == 1 and not values[0].strip()):
+                continue
+            if len(results) >= MAX_CSV_ROWS:
+                raise HTTPException(status_code=413, detail="CSV must have at most 1,000 orders.")
+
+            row = {"line": line, "order_number": None, "status": "Invalid", "reason": ""}
+            if len(values) != len(header):
+                row["reason"] = "Row must have exactly five fields."
+            else:
+                fields = dict(zip(header, (value.strip() for value in values)))
+                row["order_number"] = fields["order_number"]
+                if not 1 <= len(fields["customer"]) <= 100:
+                    row["reason"] = "Customer name must contain 1–100 characters."
+                else:
+                    try:
+                        order = Order(**fields, status="Not Started")
+                    except ValidationError as error:
+                        row["reason"] = "; ".join(
+                            f"{item['loc'][0]}: {item['msg']}"
+                            for item in error.errors(include_input=False)
+                        )
+                    else:
+                        row.update(order.model_dump(mode="json", exclude={"status"}))
+                        row["status"] = "Ready"
+            results.append(row)
+    except csv.Error:
+        raise HTTPException(status_code=422, detail="Malformed CSV. Check quoted fields.") from None
+
+    return results
+
+
+@app.post("/orders/csv/preview")
+async def preview_order_csv(
+    request: Request,
+    user_id: int = Depends(get_current_user_id),
+):
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_CSV_BYTES:
+            raise HTTPException(status_code=413, detail="CSV must be at most 256 KiB.")
+        body.extend(chunk)
+
+    try:
+        text = body.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=422, detail="Save the CSV as UTF-8.") from None
+
+    return await run_in_threadpool(build_order_csv_preview, text, user_id)
+
+
+def build_order_csv_preview(text: str, user_id: int):
+    rows = parse_order_csv(text)
+    numbers = {row["order_number"] for row in rows if row["status"] == "Ready"}
+    existing = set()
+    if numbers:
+        with get_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT order_number FROM orders WHERE owner_id = %s AND order_number = ANY(%s)",
+                    (user_id, sorted(numbers)),
+                )
+                existing = {number for (number,) in cursor.fetchall()}
+
+    seen = set()
+    for row in rows:
+        if row["status"] != "Ready":
+            continue
+        number = row["order_number"]
+        if number in existing:
+            row.update(status="Duplicate", reason="Order number already exists in your account.")
+        elif number in seen:
+            row.update(status="Duplicate", reason="Order number repeats an earlier row in this file.")
+        seen.add(number)
+
+    return {"rows": rows}
 
 
 @app.get("/orders")
