@@ -172,6 +172,107 @@ function Analytics({ orders, loading }) {
   );
 }
 
+const CSV_SAMPLE = [
+  "order_number,customer,total_amount,currency,created_at",
+  "91006,CSV Preview Test,25.00,GBP,2026-11-27T10:00:00Z",
+  "91003,Duplicate Test,49.95,GBP,2026-11-27T10:00:00Z",
+  "91007,Invalid Amount Test,abc,GBP,2026-11-27T10:00:00Z",
+].join("\n");
+
+function OrderCsvPreview({ token, onSessionExpired }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function previewCsv(event) {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    setRows(null);
+    setError("");
+    if (file.size > 256 * 1024) {
+      setError("Choose a CSV file of at most 256 KiB.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/orders/csv/preview`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "text/csv",
+        },
+        body: file,
+      });
+      if (response.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.detail || "Unable to preview the CSV.");
+      }
+      setRows(result.rows);
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="orders-section" aria-labelledby="csv-preview-title">
+      <h2 id="csv-preview-title">CSV order preview</h2>
+      <p>Check up to 1,000 orders before import. Previewing saves no orders.</p>
+      <p>
+        <a
+          href={`data:text/csv;charset=utf-8,${encodeURIComponent(CSV_SAMPLE)}`}
+          download="flow-csv-preview.csv"
+        >
+          Download a sample CSV
+        </a>
+      </p>
+      <label>
+        Choose CSV file{" "}
+        <input type="file" accept=".csv,text/csv" onChange={previewCsv} disabled={loading} />
+      </label>
+
+      {loading && <p role="status">Checking CSV…</p>}
+      {error && <p role="alert">{error}</p>}
+      {rows?.length === 0 && <p role="status">The CSV has no order rows.</p>}
+      {rows?.length > 0 && (
+        <div className="table-container">
+          <table aria-label="CSV preview results">
+            <thead>
+              <tr>
+                <th>Line</th>
+                <th>Order number</th>
+                <th>Customer</th>
+                <th>Value</th>
+                <th>Order date</th>
+                <th>Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.line}>
+                  <td>{row.line}</td>
+                  <td>{row.order_number ?? "—"}</td>
+                  <td>{row.customer ?? "—"}</td>
+                  <td>{row.total_amount == null ? "—" : `${row.currency} ${row.total_amount}`}</td>
+                  <td>{orderDay(row.created_at) ?? "—"}</td>
+                  <td><strong>{row.status}</strong>{row.reason && ` — ${row.reason}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function App() {
   // Authentication
   const [token, setToken] = useState(null);
@@ -580,6 +681,8 @@ function App() {
               <button type="submit">Add Order</button>
             </form>
           </section>
+
+          <OrderCsvPreview token={token} onSessionExpired={handleSessionExpired} />
 
           <section className="orders-section">
             <div className="orders-heading">
