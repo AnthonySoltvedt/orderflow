@@ -286,7 +286,7 @@ def get_orders(
         with connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT id, order_number, customer, status, total_amount, currency
+                SELECT id, order_number, customer, status, total_amount, currency, created_at
                 FROM orders
                 WHERE owner_id = %s
                 ORDER BY id
@@ -303,6 +303,7 @@ def get_orders(
             "status": row[3],
             "total_amount": str(row[4]) if row[4] is not None else None,
             "currency": row[5],
+            "created_at": row[6],
         }
         for row in rows
     ]
