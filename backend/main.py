@@ -1,4 +1,5 @@
 
+from decimal import Decimal
 from typing import Literal
 
 import psycopg
@@ -8,7 +9,7 @@ from psycopg.errors import UniqueViolation
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field
 
 from backend.auth import (
     hash_password,
@@ -102,7 +103,10 @@ def get_current_user_id(
 # DATA MODELS
 
 class Order(BaseModel):
-    order_number: int = Field(gt=0)
+    order_number: int = Field(gt=0, le=2_147_483_647)
+    total_amount: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    created_at: AwareDatetime | None = None
     customer: str
     status: Literal[
         "Not Started",
@@ -350,8 +354,9 @@ def create_order(
                 cursor.execute(
                     """
                     INSERT INTO orders
-                        (order_number, customer, status, owner_id)
-                    VALUES (%s, %s, %s, %s)
+                        (order_number, customer, status, owner_id,
+                         total_amount, currency, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                     RETURNING id, order_number, customer, status
                     """,
                     (
@@ -359,6 +364,9 @@ def create_order(
                         order.customer,
                         order.status,
                         user_id,
+                        order.total_amount,
+                        order.currency,
+                        order.created_at,
                     ),
                 )
 
