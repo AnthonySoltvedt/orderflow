@@ -4,50 +4,178 @@ import "./App.css";
 
 const API_URL = "http://127.0.0.1:8000";
 
+function amountInCents(amount) {
+  const [whole, fraction = ""] = amount.split(".");
+  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
+}
+
+function formatOrderValue(cents, currency) {
+  const formatter = new Intl.NumberFormat("en-GB", {
+    style: "currency",
+    currency,
+    currencyDisplay: "code",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  return formatter.formatToParts(cents / 100n).map((part) =>
+    part.type === "fraction"
+      ? String(cents % 100n).padStart(2, "0")
+      : part.value
+  ).join("");
+}
+
 function getOrderValues(orders) {
   const valuesByCurrency = new Map();
 
   for (const { total_amount: amount, currency } of orders) {
     if (amount == null || !currency) continue;
 
-    const [whole, fraction = ""] = amount.split(".");
-    const cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
     const values = valuesByCurrency.get(currency) ?? { total: 0n, count: 0n };
-    values.total += cents;
+    values.total += amountInCents(amount);
     values.count += 1n;
     valuesByCurrency.set(currency, values);
   }
 
   return [...valuesByCurrency].sort(([a], [b]) => a.localeCompare(b)).map(
-    ([currency, { total, count }]) => {
-      const format = new Intl.NumberFormat("en-GB", {
-        style: "currency",
-        currency,
-        currencyDisplay: "code",
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      });
+    ([currency, { total, count }]) => ({
+      currency,
+      total: formatOrderValue(total, currency),
+      average: formatOrderValue((total + count / 2n) / count, currency),
+    })
+  );
+}
 
-      function formatCents(cents) {
-        return format.formatToParts(cents / 100n).map((part) =>
-          part.type === "fraction"
-            ? String(cents % 100n).padStart(2, "0")
-            : part.value
-        ).join("");
-      }
+function orderDay(timestamp) {
+  if (!timestamp) return null;
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
 
-      return {
-        currency,
-        total: formatCents(total),
-        average: formatCents((total + count / 2n) / count),
-      };
-    }
+function filterAnalyticsOrders(orders, range, now = new Date()) {
+  if (range === "all") return orders;
+
+  const firstDay = new Date(now);
+  firstDay.setUTCDate(firstDay.getUTCDate() - (Number(range) - 1));
+  const start = orderDay(firstDay);
+  const end = orderDay(now);
+
+  return orders.filter(({ created_at }) => {
+    const day = orderDay(created_at);
+    return day !== null && day >= start && day <= end;
+  });
+}
+
+function getDailyValues(orders, currency) {
+  const totals = new Map();
+
+  for (const order of orders) {
+    if (order.currency !== currency || order.total_amount == null) continue;
+    const day = orderDay(order.created_at);
+    if (day === null) continue;
+
+    totals.set(day, (totals.get(day) ?? 0n) + amountInCents(order.total_amount));
+  }
+
+  return [...totals].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function Analytics({ orders, loading }) {
+  const [range, setRange] = useState("30");
+  const [selectedCurrency, setSelectedCurrency] = useState("");
+  const periodOrders = filterAnalyticsOrders(orders, range);
+  const orderValues = getOrderValues(periodOrders);
+  const currency = orderValues.find((value) => value.currency === selectedCurrency)
+    ?.currency ?? orderValues[0]?.currency;
+  const dailyValues = getDailyValues(periodOrders, currency);
+  const maxDailyValue = dailyValues.reduce(
+    (max, [, value]) => value > max ? value : max,
+    0n
+  );
+
+  return (
+    <section className="flow-analytics">
+      <div className="flow-welcome">
+        <h1>Analytics</h1>
+      </div>
+
+      <div className="order-filters">
+        <label>
+          Date range
+          <select value={range} onChange={(event) => setRange(event.target.value)}>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="all">All time</option>
+          </select>
+        </label>
+      </div>
+
+      {loading ? (
+        <p>Loading orders…</p>
+      ) : (
+        <>
+          <div className="summary-container" aria-label="Period summary">
+            <div className="summary-card">
+              <h3>Total Orders</h3>
+              <p>{periodOrders.length}</p>
+            </div>
+            <div className="summary-card">
+              <h3>Total Order Value</h3>
+              {orderValues.length === 0
+                ? <p>—</p>
+                : orderValues.map(({ currency, total }) => <p key={currency}>{total}</p>)}
+            </div>
+            <div className="summary-card">
+              <h3>Average Order Value</h3>
+              {orderValues.length === 0
+                ? <p>—</p>
+                : orderValues.map(({ currency, average }) => <p key={currency}>{average}</p>)}
+            </div>
+          </div>
+
+          <div className="summary-card analytics-chart">
+            <div className="analytics-chart-heading">
+              <h2>Daily order value (UTC)</h2>
+              {currency && (
+                <label>
+                  Currency
+                  <select value={currency} onChange={(event) => setSelectedCurrency(event.target.value)}>
+                    {orderValues.map(({ currency }) => (
+                      <option key={currency} value={currency}>{currency}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            {dailyValues.length === 0 ? (
+              <div>No dated, priced orders for this selection.</div>
+            ) : (
+              <ul className="analytics-bars">
+                {dailyValues.map(([day, value]) => (
+                  <li key={day}>
+                    <time dateTime={day}>{day}</time>
+                    <div className="analytics-bar-track" aria-hidden="true">
+                      <div
+                        className="analytics-bar-fill"
+                        style={{ width: maxDailyValue === 0n ? "0%" : `${Number(value * 10000n / maxDailyValue) / 100}%` }}
+                      />
+                    </div>
+                    <span>{formatOrderValue(value, currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
 function App() {
   // Authentication
   const [token, setToken] = useState(null);
+  const [page, setPage] = useState("overview");
 
   // Order state
   const [orders, setOrders] = useState([]);
@@ -62,12 +190,14 @@ function App() {
 
   function handleSessionExpired() {
     setToken(null);
+    setPage("overview");
     setOrders([]);
     alert("Your session has expired or is invalid. Please log in again.");
   }
 
   function handleLogout() {
     setToken(null);
+    setPage("overview");
     setOrders([]);
     setNewOrderId("");
     setNewCustomer("");
@@ -341,8 +471,12 @@ function App() {
         </div>
 
         <nav className="flow-navigation" aria-label="Main navigation">
-          <span className="nav-active">Overview</span>
-          <span className="nav-coming-soon">Analytics · Coming soon</span>
+          <button type="button" aria-pressed={page === "overview"} onClick={() => setPage("overview")}>
+            Overview
+          </button>
+          <button type="button" aria-pressed={page === "analytics"} onClick={() => setPage("analytics")}>
+            Analytics
+          </button>
         </nav>
 
         <button
@@ -354,223 +488,229 @@ function App() {
         </button>
       </header>
 
-      <section className="flow-welcome">
-        <h1>Business overview</h1>
-        <p>Track your orders and business activity in one place.</p>
-      </section>
+      {page === "analytics" ? (
+        <Analytics orders={orders} loading={loadingOrders} />
+      ) : (
+        <>
+          <section className="flow-welcome">
+            <h1>Business overview</h1>
+            <p>Track your orders and business activity in one place.</p>
+          </section>
 
-      <section className="summary-container" aria-label="Order statistics">
-        <div className="summary-card">
-          <h3>Total Orders</h3>
-          <p>{totalOrders}</p>
-        </div>
+          <section className="summary-container" aria-label="Order statistics">
+            <div className="summary-card">
+              <h3>Total Orders</h3>
+              <p>{totalOrders}</p>
+            </div>
 
-        <div className="summary-card">
-          <h3>Not Started</h3>
-          <p>{notStartedCount}</p>
-        </div>
+            <div className="summary-card">
+              <h3>Not Started</h3>
+              <p>{notStartedCount}</p>
+            </div>
 
-        <div className="summary-card">
-          <h3>Printing</h3>
-          <p>{printingCount}</p>
-        </div>
+            <div className="summary-card">
+              <h3>Printing</h3>
+              <p>{printingCount}</p>
+            </div>
 
-        <div className="summary-card">
-          <h3>Printed</h3>
-          <p>{printedCount}</p>
-        </div>
+            <div className="summary-card">
+              <h3>Printed</h3>
+              <p>{printedCount}</p>
+            </div>
 
-        <div className="summary-card">
-          <h3>Shipped</h3>
-          <p>{shippedCount}</p>
-        </div>
-      </section>
+            <div className="summary-card">
+              <h3>Shipped</h3>
+              <p>{shippedCount}</p>
+            </div>
+          </section>
 
-      <div className="summary-card">
-        <h3>Completion Rate</h3>
-        <p>{completionRate}%</p>
-      </div>
+          <div className="summary-card">
+            <h3>Completion Rate</h3>
+            <p>{completionRate}%</p>
+          </div>
 
-      <section className="summary-container" aria-label="Order value statistics">
-        <div className="summary-card">
-          <h3>Total Order Value</h3>
-          {orderValues.length === 0
-            ? <p>{loadingOrders ? "Loading…" : "No priced orders yet"}</p>
-            : orderValues.map(({ currency, total }) => <p key={currency}>{total}</p>)}
-        </div>
+          <section className="summary-container" aria-label="Order value statistics">
+            <div className="summary-card">
+              <h3>Total Order Value</h3>
+              {orderValues.length === 0
+                ? <p>{loadingOrders ? "Loading…" : "No priced orders yet"}</p>
+                : orderValues.map(({ currency, total }) => <p key={currency}>{total}</p>)}
+            </div>
 
-        <div className="summary-card">
-          <h3>Average Order Value</h3>
-          {orderValues.length === 0
-            ? <p>{loadingOrders ? "Loading…" : "No priced orders yet"}</p>
-            : orderValues.map(({ currency, average }) => <p key={currency}>{average}</p>)}
-        </div>
-      </section>
+            <div className="summary-card">
+              <h3>Average Order Value</h3>
+              {orderValues.length === 0
+                ? <p>{loadingOrders ? "Loading…" : "No priced orders yet"}</p>
+                : orderValues.map(({ currency, average }) => <p key={currency}>{average}</p>)}
+            </div>
+          </section>
 
-      <section className="order-form">
-        <h2>Add New Order</h2>
+          <section className="order-form">
+            <h2>Add New Order</h2>
 
-        <form onSubmit={addOrder}>
-          <input
-            type="number"
-            min="1"
-            step="1"
-            placeholder="Order ID"
-            aria-label="Order ID"
-            value={newOrderId}
-            onChange={(event) => setNewOrderId(event.target.value)}
-            required
-          />
+            <form onSubmit={addOrder}>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                placeholder="Order ID"
+                aria-label="Order ID"
+                value={newOrderId}
+                onChange={(event) => setNewOrderId(event.target.value)}
+                required
+              />
 
-          <input
-            type="text"
-            placeholder="Customer Name"
-            aria-label="Customer Name"
-            value={newCustomer}
-            onChange={(event) => setNewCustomer(event.target.value)}
-            required
-          />
+              <input
+                type="text"
+                placeholder="Customer Name"
+                aria-label="Customer Name"
+                value={newCustomer}
+                onChange={(event) => setNewCustomer(event.target.value)}
+                required
+              />
 
-          <input
-            type="text"
-            value="Not Started"
-            aria-label="Initial order status"
-            disabled
-            title="New orders always start as Not Started"
-          />
+              <input
+                type="text"
+                value="Not Started"
+                aria-label="Initial order status"
+                disabled
+                title="New orders always start as Not Started"
+              />
 
-          <button type="submit">Add Order</button>
-        </form>
-      </section>
+              <button type="submit">Add Order</button>
+            </form>
+          </section>
 
-      <section className="orders-section">
-        <div className="orders-heading">
-          <h2>Customer Orders</h2>
-          <span className="order-count">{totalOrders} total</span>
-        </div>
+          <section className="orders-section">
+            <div className="orders-heading">
+              <h2>Customer Orders</h2>
+              <span className="order-count">{totalOrders} total</span>
+            </div>
 
-        <div className="order-filters">
-          <input
-            type="text"
-            placeholder="Search customer or order ID..."
-            aria-label="Search orders"
-            value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-          />
+            <div className="order-filters">
+              <input
+                type="text"
+                placeholder="Search customer or order ID..."
+                aria-label="Search orders"
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+              />
 
-          <select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-          >
-            <option value="All">All Statuses</option>
-            <option value="Not Started">Not Started</option>
-            <option value="Printing">Printing</option>
-            <option value="Printed">Printed</option>
-            <option value="Shipped">Shipped</option>
-          </select>
+              <select
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+              >
+                <option value="All">All Statuses</option>
+                <option value="Not Started">Not Started</option>
+                <option value="Printing">Printing</option>
+                <option value="Printed">Printed</option>
+                <option value="Shipped">Shipped</option>
+              </select>
 
-          <select
-            aria-label="Sort orders"
-            value={sortBy}
-            onChange={(event) => setSortBy(event.target.value)}
-          >
-            <option value="newest">Newest First</option>
-            <option value="oldest">Oldest First</option>
-            <option value="name">Customer A-Z</option>
-            <option value="status">Status A-Z</option>
-          </select>
-        </div>
+              <select
+                aria-label="Sort orders"
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value)}
+              >
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="name">Customer A-Z</option>
+                <option value="status">Status A-Z</option>
+              </select>
+            </div>
 
-        <div className="table-container">
-          <table>
-            <thead>
-              <tr>
-                <th>Order ID</th>
-                <th>Customer</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {loadingOrders ? (
-                <tr>
-                  <td colSpan={4} className="empty-state">
-                    Loading orders...
-                  </td>
-                </tr>
-              ) : filteredOrders.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="empty-state">
-                    <div className="empty-state-content">
-                      <div className="empty-state-icon" aria-hidden="true">
-                        ◎
-                      </div>
-
-                      <h3>
-                        {orders.length === 0
-                          ? "No orders yet"
-                          : "No matching orders"}
-                      </h3>
-
-                      <p>
-                        {orders.length === 0
-                          ? "Create your first order above to get started."
-                          : "Try changing your search or filters."}
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredOrders.map((order) => (
-                  <tr key={order.id}>
-                    <td className="order-id">#{order.order_number}</td>
-                    <td>{order.customer}</td>
-
-                    <td>
-                      <select
-                        aria-label={`Status for order ${order.order_number}`}
-                        value={order.status}
-                        onChange={(event) =>
-                          updateStatus(order.id, event.target.value)
-                        }
-                        disabled={order.status === "Shipped"}
-                      >
-                        <option value={order.status}>{order.status}</option>
-
-                        {order.status === "Not Started" && (
-                          <option value="Printing">Printing</option>
-                        )}
-
-                        {order.status === "Printing" && (
-                          <option value="Printed">Printed</option>
-                        )}
-
-                        {order.status === "Printed" && (
-                          <option value="Shipped">Shipped</option>
-                        )}
-                      </select>
-                    </td>
-
-                    <td>
-                      <button
-                        type="button"
-                        className="delete-button"
-                        onClick={() =>
-                          deleteOrder(order.id, order.order_number)
-                        }
-                      >
-                        Delete
-                      </button>
-                    </td>
+            <div className="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Order ID</th>
+                    <th>Customer</th>
+                    <th>Status</th>
+                    <th>Actions</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                </thead>
+
+                <tbody>
+                  {loadingOrders ? (
+                    <tr>
+                      <td colSpan={4} className="empty-state">
+                        Loading orders...
+                      </td>
+                    </tr>
+                  ) : filteredOrders.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="empty-state">
+                        <div className="empty-state-content">
+                          <div className="empty-state-icon" aria-hidden="true">
+                            ◎
+                          </div>
+
+                          <h3>
+                            {orders.length === 0
+                              ? "No orders yet"
+                              : "No matching orders"}
+                          </h3>
+
+                          <p>
+                            {orders.length === 0
+                              ? "Create your first order above to get started."
+                              : "Try changing your search or filters."}
+                          </p>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredOrders.map((order) => (
+                      <tr key={order.id}>
+                        <td className="order-id">#{order.order_number}</td>
+                        <td>{order.customer}</td>
+
+                        <td>
+                          <select
+                            aria-label={`Status for order ${order.order_number}`}
+                            value={order.status}
+                            onChange={(event) =>
+                              updateStatus(order.id, event.target.value)
+                            }
+                            disabled={order.status === "Shipped"}
+                          >
+                            <option value={order.status}>{order.status}</option>
+
+                            {order.status === "Not Started" && (
+                              <option value="Printing">Printing</option>
+                            )}
+
+                            {order.status === "Printing" && (
+                              <option value="Printed">Printed</option>
+                            )}
+
+                            {order.status === "Printed" && (
+                              <option value="Shipped">Shipped</option>
+                            )}
+                          </select>
+                        </td>
+
+                        <td>
+                          <button
+                            type="button"
+                            className="delete-button"
+                            onClick={() =>
+                              deleteOrder(order.id, order.order_number)
+                            }
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 }
