@@ -179,10 +179,70 @@ const CSV_SAMPLE = [
   "91007,Invalid Amount Test,abc,GBP,2026-11-27T10:00:00Z",
 ].join("\n");
 
-function OrderCsvPreview({ token, onSessionExpired }) {
+function OrderCsvPreview({ token, onSessionExpired, onImported }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [resultMessage, setResultMessage] = useState("");
+  const readyRows = rows?.filter((row) => row.status === "Ready") ?? [];
+
+  async function sendCsv(path, body) {
+    const response = await fetch(`${API_URL}/orders/csv/${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "text/csv",
+      },
+      body,
+    });
+
+    if (response.status === 401) {
+      onSessionExpired();
+      return null;
+    }
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.detail || "Unable to process the CSV.");
+    }
+    return result;
+  }
+
+  async function importReadyOrders() {
+    setError("");
+    setResultMessage("");
+    setImporting(true);
+
+    // Send only the reviewed Ready rows and quote all fields for CSV round-tripping.
+    const columns = ["order_number", "customer", "total_amount", "currency", "created_at"];
+    const csv = [
+      columns.join(","),
+      ...readyRows.map((row) =>
+        columns.map((column) => '"' + String(row[column]).replaceAll('"', '""') + '"').join(",")
+      ),
+    ].join("\n");
+
+    try {
+      const result = await sendCsv("import", csv);
+      if (!result) return;
+
+      const outcomes = new Map(result.rows.map((row, index) => [
+        readyRows[index].line,
+        row,
+      ]));
+      setRows((previous) => previous.map((row) => {
+        const outcome = outcomes.get(row.line);
+        return outcome ? { ...row, status: outcome.status, reason: outcome.reason } : row;
+      }));
+      onImported(result.imported_orders);
+      const count = result.imported_orders.length;
+      setResultMessage(`Imported ${count} ${count === 1 ? "order" : "orders"}.`);
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setImporting(false);
+    }
+  }
 
   async function previewCsv(event) {
     const file = event.target.files[0];
@@ -190,6 +250,7 @@ function OrderCsvPreview({ token, onSessionExpired }) {
     if (!file) return;
     setRows(null);
     setError("");
+    setResultMessage("");
     if (file.size > 256 * 1024) {
       setError("Choose a CSV file of at most 256 KiB.");
       return;
@@ -197,23 +258,8 @@ function OrderCsvPreview({ token, onSessionExpired }) {
 
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/orders/csv/preview`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "text/csv",
-        },
-        body: file,
-      });
-      if (response.status === 401) {
-        onSessionExpired();
-        return;
-      }
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.detail || "Unable to preview the CSV.");
-      }
-      setRows(result.rows);
+      const result = await sendCsv("preview", file);
+      if (result) setRows(result.rows);
     } catch (error) {
       setError(error.message);
     } finally {
@@ -235,11 +281,24 @@ function OrderCsvPreview({ token, onSessionExpired }) {
       </p>
       <label>
         Choose CSV file{" "}
-        <input type="file" accept=".csv,text/csv" onChange={previewCsv} disabled={loading} />
+        <input type="file" accept=".csv,text/csv" onChange={previewCsv} disabled={loading || importing} />
       </label>
 
       {loading && <p role="status">Checking CSV…</p>}
       {error && <p role="alert">{error}</p>}
+      {resultMessage && <p role="status">{resultMessage}</p>}
+      {readyRows.length > 0 && (
+        <button
+          type="button"
+          className="logout-button"
+          onClick={importReadyOrders}
+          disabled={importing || loading}
+        >
+          {importing
+            ? "Importing…"
+            : `Import ${readyRows.length} ready ${readyRows.length === 1 ? "order" : "orders"}`}
+        </button>
+      )}
       {rows?.length === 0 && <p role="status">The CSV has no order rows.</p>}
       {rows?.length > 0 && (
         <div className="table-container">
@@ -682,7 +741,17 @@ function App() {
             </form>
           </section>
 
-          <OrderCsvPreview token={token} onSessionExpired={handleSessionExpired} />
+          <OrderCsvPreview
+            token={token}
+            onSessionExpired={handleSessionExpired}
+            onImported={(imported) => setOrders((current) => {
+              const updated = new Map(current.map((order) => [order.id, order]));
+              for (const order of imported) {
+                if (!updated.has(order.id)) updated.set(order.id, order);
+              }
+              return [...updated.values()];
+            })}
+          />
 
           <section className="orders-section">
             <div className="orders-heading">
