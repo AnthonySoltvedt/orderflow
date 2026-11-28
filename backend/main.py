@@ -338,18 +338,78 @@ async def preview_order_csv(
     request: Request,
     user_id: int = Depends(get_current_user_id),
 ):
+    text = await read_order_csv(request)
+    return await run_in_threadpool(build_order_csv_preview, text, user_id)
+
+
+@app.post("/orders/csv/import")
+async def import_order_csv(
+    request: Request,
+    user_id: int = Depends(get_current_user_id),
+):
+    text = await read_order_csv(request, max_bytes=2 * MAX_CSV_BYTES)
+    return await run_in_threadpool(save_order_csv, text, user_id)
+
+
+async def read_order_csv(request: Request, max_bytes: int = MAX_CSV_BYTES):
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > MAX_CSV_BYTES:
-            raise HTTPException(status_code=413, detail="CSV must be at most 256 KiB.")
+        if len(body) + len(chunk) > max_bytes:
+            raise HTTPException(status_code=413, detail=f"CSV must be at most {max_bytes // 1024} KiB.")
         body.extend(chunk)
 
     try:
-        text = body.decode("utf-8-sig")
+        return body.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise HTTPException(status_code=422, detail="Save the CSV as UTF-8.") from None
 
-    return await run_in_threadpool(build_order_csv_preview, text, user_id)
+def save_order_csv(text: str, user_id: int):
+    rows = parse_order_csv(text)
+    imported_orders = []
+
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+            # A consistent lock order avoids deadlocks between overlapping imports.
+            ready_rows = sorted(
+                (row for row in rows if row["status"] == "Ready"),
+                key=lambda row: row["order_number"],
+            )
+            for row in ready_rows:
+                cursor.execute(
+                    """
+                    INSERT INTO orders
+                        (order_number, customer, status, owner_id,
+                         total_amount, currency, created_at)
+                    VALUES (%s, %s, 'Not Started', %s, %s, %s, %s)
+                    ON CONFLICT (owner_id, order_number) DO NOTHING
+                    RETURNING id
+                    """,
+                    (
+                        row["order_number"],
+                        row["customer"],
+                        user_id,
+                        row["total_amount"],
+                        row["currency"],
+                        row["created_at"],
+                    ),
+                )
+                inserted = cursor.fetchone()
+                if inserted is None:
+                    row.update(status="Duplicate", reason="Order number already exists in your account.")
+                    continue
+
+                row["status"] = "Imported"
+                imported_orders.append({
+                    "id": inserted[0],
+                    "order_number": row["order_number"],
+                    "customer": row["customer"],
+                    "status": "Not Started",
+                    "total_amount": row["total_amount"],
+                    "currency": row["currency"],
+                    "created_at": row["created_at"],
+                })
+
+    return {"rows": rows, "imported_orders": imported_orders}
 
 
 def build_order_csv_preview(text: str, user_id: int):
