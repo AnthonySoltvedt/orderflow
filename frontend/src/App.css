@@ -1,3 +1,25 @@
+html:root {
+  color-scheme: dark;
+  --flow-background: #10111a;
+  --flow-panel: #191b2a;
+  --flow-panel-raised: #222437;
+  --flow-input: #121420;
+  --flow-border: #30334b;
+  --flow-border-strong: #505471;
+  --flow-text: #f2f1fb;
+  --flow-muted: #aeb0c7;
+  --flow-accent: #b7a5ff;
+  --flow-accent-hover: #cec2ff;
+  --flow-highlight: #c6b8ff;
+  --flow-accent-soft: #2b2447;
+  background: radial-gradient(ellipse at 75% 0%, #23203c, transparent 42rem), var(--flow-background);
+  color: var(--flow-text);
+}
+
+body {
+  min-height: 100svh;
+}
+
 
 /* FLOW — SAAS DASHBOARD */
 
@@ -12,7 +34,7 @@
 .flow-dashboard {
   width: 100%;
   text-align: left;
-  color: #f8fafc;
+  color: var(--flow-text);
 }
 
 /* HEADER */
@@ -23,14 +45,14 @@
   justify-content: space-between;
   gap: 24px;
   padding-bottom: 24px;
-  border-bottom: 1px solid #334155;
+  border-bottom: 1px solid var(--flow-border);
 }
 
 .flow-brand {
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #f8fafc;
+  color: var(--flow-text);
   font-size: 27px;
   font-weight: 750;
   letter-spacing: -1px;
@@ -43,8 +65,8 @@
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  background: #2563eb;
-  color: white;
+  background: var(--flow-accent);
+  color: #12102a;
   font-size: 25px;
   font-weight: 700;
 }
@@ -56,20 +78,11 @@
   font-size: 14px;
 }
 
-.nav-active {
-  color: #60a5fa;
-  font-weight: 600;
-}
-
-.nav-coming-soon {
-  color: #94a3b8;
-}
-
 .logout-button {
   padding: 10px 18px;
   background: transparent;
-  color: #e2e8f0;
-  border: 1px solid #475569;
+  color: var(--flow-text);
+  border: 1px solid var(--flow-border-strong);
   border-radius: 8px;
   cursor: pointer;
   font-weight: 600;
@@ -77,7 +90,7 @@
 }
 
 .logout-button:hover {
-  background: #334155;
+  background: var(--flow-border);
 }
 
 /* WELCOME */
@@ -95,12 +108,12 @@
 
 .flow-welcome p {
   margin: 0;
-  color: #94a3b8;
+  color: var(--flow-muted);
   font-size: 15px;
 }
 
 h2 {
-  color: #f8fafc;
+  color: var(--flow-text);
   font-size: 21px;
   font-weight: 650;
 }
@@ -117,28 +130,22 @@ h2 {
 .summary-card {
   min-width: 0;
   padding: 24px;
-  background: #1e293b;
-  border: 1px solid #334155;
+  background: var(--flow-panel);
+  border: 1px solid var(--flow-border);
   border-radius: 14px;
   text-align: left;
-  transition: transform 0.2s, border-color 0.2s;
-}
-
-.summary-card:hover {
-  transform: translateY(-3px);
-  border-color: #475569;
 }
 
 .summary-card h3 {
   margin: 0;
-  color: #94a3b8;
+  color: var(--flow-muted);
   font-size: 13px;
   font-weight: 500;
 }
 
 .summary-card p {
   margin: 14px 0 0;
-  color: #f8fafc;
+  color: var(--flow-text);
   font-size: 36px;
   font-weight: 700;
 }
@@ -148,8 +155,8 @@ h2 {
 .order-form {
   padding: 28px;
   margin: 32px 0;
-  background: #1e293b;
-  border: 1px solid #334155;
+  background: var(--flow-panel);
+  border: 1px solid var(--flow-border);
   border-radius: 14px;
   text-align: left;
 }
@@ -170,9 +177,9 @@ h2 {
 .order-filters input,
 .order-filters select {
   padding: 12px 14px;
-  background: #0f172a;
-  color: #f8fafc;
-  border: 1px solid #334155;
+  background: var(--flow-input);
+  color: var(--flow-text);
+  border: 1px solid var(--flow-border);
   border-radius: 8px;
   font-size: 14px;
   box-sizing: border-box;
@@ -183,7 +190,7 @@ h2 {
 .order-filters input:focus,
 .order-filters select:focus,
 td select:focus {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid var(--flow-highlight);
   outline-offset: 1px;
 }
 
@@ -194,8 +201,8 @@ td select:focus {
 
 .order-form button {
   padding: 12px 22px;
-  background: #2563eb;
-  color: white;
+  background: var(--flow-accent);
+  color: #12102a;
   border: none;
   border-radius: 8px;
   font-size: 14px;
@@ -204,7 +211,7 @@ td select:focus {
 }
 
 .order-form button:hover {
-  background: #1d4ed8;
+  background: var(--flow-accent-hover);
 }
 
 /* CUSTOMER ORDERS */
@@ -225,7 +232,7 @@ td select:focus {
 }
 
 .order-count {
-  color: #94a3b8;
+  color: var(--flow-muted);
   font-size: 13px;
 }
 
@@ -253,9 +260,9 @@ td select:focus {
 .table-container {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid #334155;
+  border: 1px solid var(--flow-border);
   border-radius: 14px;
-  background: #1e293b;
+  background: var(--flow-panel);
 }
 
 table {
@@ -266,33 +273,33 @@ table {
 
 th {
   padding: 18px;
-  background: #263449;
-  color: #cbd5e1;
+  background: var(--flow-panel-raised);
+  color: var(--flow-muted);
   font-size: 13px;
   font-weight: 600;
 }
 
 td {
   padding: 18px;
-  border-top: 1px solid #334155;
-  color: #e2e8f0;
+  border-top: 1px solid var(--flow-border);
+  color: var(--flow-text);
   font-size: 14px;
 }
 
 tbody tr:hover {
-  background: #273449;
+  background: var(--flow-panel-raised);
 }
 
 .order-id {
-  color: #93c5fd;
+  color: var(--flow-highlight);
   font-weight: 600;
 }
 
 td select {
   padding: 9px 12px;
-  background: #0f172a;
-  color: #f8fafc;
-  border: 1px solid #475569;
+  background: var(--flow-input);
+  color: var(--flow-text);
+  border: 1px solid var(--flow-border-strong);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -338,21 +345,21 @@ td select:disabled {
   width: 60px;
   height: 60px;
   margin-bottom: 6px;
-  background: #172b48;
+  background: var(--flow-accent-soft);
   border-radius: 16px;
-  color: #60a5fa;
+  color: var(--flow-highlight);
   font-size: 36px;
 }
 
 .empty-state h3 {
   margin: 0;
-  color: #f8fafc;
+  color: var(--flow-text);
   font-size: 19px;
 }
 
 .empty-state p {
   margin: 0;
-  color: #94a3b8;
+  color: var(--flow-muted);
   font-size: 14px;
 }
 
@@ -442,13 +449,13 @@ td select:disabled {
 .flow-navigation button {
   border: 0;
   background: transparent;
-  color: #94a3b8;
+  color: var(--flow-muted);
   cursor: pointer;
   font: inherit;
 }
 
 .flow-navigation button[aria-pressed="true"] {
-  color: #60a5fa;
+  color: var(--flow-highlight);
   font-weight: 600;
 }
 
@@ -459,9 +466,9 @@ td select:disabled {
 }
 
 .flow-analytics select {
-  color: #e2e8f0;
-  background: #0f172a;
-  border: 1px solid #475569;
+  color: var(--flow-text);
+  background: var(--flow-input);
+  border: 1px solid var(--flow-border-strong);
   border-radius: 8px;
   padding: 0.55rem 0.75rem;
 }
@@ -494,14 +501,14 @@ td select:disabled {
 }
 
 .analytics-bar-track {
-  background: #334155;
+  background: var(--flow-border);
   border-radius: 6px;
   overflow: hidden;
 }
 
 .analytics-bar-fill {
   height: 0.8rem;
-  background: #60a5fa;
+  background: var(--flow-highlight);
 }
 
 .attention-panel {
@@ -538,7 +545,7 @@ td select:disabled {
   border: 0;
   padding: 0;
   background: transparent;
-  color: #93c5fd;
+  color: var(--flow-highlight);
   cursor: pointer;
   font: inherit;
   text-decoration: underline;
@@ -546,10 +553,188 @@ td select:disabled {
 
 .attention-date {
   margin-inline-start: auto;
-  color: #94a3b8;
+  color: var(--flow-muted);
 }
 
 tr[id^="order-row-"]:focus {
-  outline: 2px solid #93c5fd;
+  outline: 2px solid var(--flow-highlight);
   outline-offset: -2px;
+}
+
+
+#root {
+  border-inline: 0;
+}
+
+.flow-dashboard,
+.login-container {
+  font-family: "DM Sans", system-ui, sans-serif;
+}
+
+.flow-dashboard h1,
+.flow-dashboard h2,
+.login-container h1,
+.login-container h2 {
+  color: var(--flow-text);
+  font-family: inherit;
+}
+
+.flow-header {
+  padding-bottom: 18px;
+}
+
+.flow-logo {
+  background: linear-gradient(145deg, #dacfff, #a78bfa);
+  box-shadow: 0 6px 18px #100e26;
+}
+
+.flow-navigation {
+  gap: 4px;
+  padding: 4px;
+  background: var(--flow-input);
+  border: 1px solid var(--flow-border);
+  border-radius: 12px;
+}
+
+.flow-navigation button {
+  padding: 8px 14px;
+  border-radius: 8px;
+}
+
+.flow-navigation button[aria-pressed="true"],
+.flow-navigation button:hover {
+  background: var(--flow-accent-soft);
+}
+
+.flow-welcome h1 {
+  font-size: clamp(1.8rem, 4vw, 2.65rem);
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+}
+
+.summary-container {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.summary-card,
+.order-form,
+.table-container {
+  border-radius: 16px;
+}
+
+.summary-card {
+  box-shadow: inset 0 1px 0 #ffffff08;
+}
+
+.summary-card p {
+  margin-top: 10px;
+  font-size: clamp(1.4rem, 3vw, 2rem);
+  line-height: 1.18;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.attention-group li + li {
+  border-top: 1px solid var(--flow-border);
+}
+
+.analytics-bar-track {
+  background: var(--flow-panel-raised);
+}
+
+.analytics-bar-fill {
+  background: linear-gradient(90deg, #8a70df, #bbadff);
+  border-radius: inherit;
+}
+
+.orders-section[aria-labelledby="csv-preview-title"] {
+  padding: clamp(1rem, 3vw, 1.75rem);
+  background: var(--flow-panel);
+  border: 1px solid var(--flow-border);
+  border-radius: 16px;
+}
+
+.orders-section[aria-labelledby="csv-preview-title"] > p,
+.orders-section[aria-labelledby="csv-preview-title"] > label {
+  display: block;
+  margin-bottom: 0.7rem;
+}
+
+.orders-section[aria-labelledby="csv-preview-title"] a {
+  color: var(--flow-highlight);
+}
+
+.orders-section input[type="file"] {
+  max-width: 100%;
+  color: var(--flow-muted);
+}
+
+.orders-section input[type="file"]::file-selector-button {
+  padding: 0.5rem 0.75rem;
+  color: var(--flow-text);
+  background: var(--flow-accent-soft);
+  border: 1px solid var(--flow-border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.flow-dashboard :focus-visible,
+.login-container :focus-visible {
+  outline: 2px solid var(--flow-highlight);
+  outline-offset: 3px;
+}
+
+.login-container {
+  width: min(100%, 26rem);
+  box-sizing: border-box;
+  margin: auto;
+  padding: clamp(1.25rem, 5vw, 2.5rem);
+  text-align: left;
+  background: var(--flow-panel);
+  border: 1px solid var(--flow-border);
+  border-radius: 20px;
+}
+
+.login-container h1 {
+  margin: 0 0 0.85rem;
+  color: var(--flow-highlight);
+  font-size: 2.1rem;
+  font-weight: 750;
+}
+
+.login-container form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.login-container input,
+.login-container button {
+  min-width: 0;
+  padding: 0.7rem 0.9rem;
+  font: inherit;
+  border: 1px solid var(--flow-border-strong);
+  border-radius: 8px;
+}
+
+.login-container input {
+  background: var(--flow-input);
+  color: var(--flow-text);
+}
+
+.login-container button {
+  background: var(--flow-accent);
+  color: #12102a;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.login-container button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.login-container [role="alert"] {
+  margin-top: 0.75rem;
+  color: #fecaca;
 }
