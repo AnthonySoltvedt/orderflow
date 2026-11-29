@@ -332,6 +332,55 @@ function OrderCsvPreview({ token, onSessionExpired, onImported }) {
   );
 }
 
+function getAttentionOrders(orders, status) {
+  return orders.filter((order) => order.status === status).sort((a, b) => {
+    const aDate = a.created_at ? Date.parse(a.created_at) : Number.POSITIVE_INFINITY;
+    const bDate = b.created_at ? Date.parse(b.created_at) : Number.POSITIVE_INFINITY;
+    return (aDate - bDate) || (a.id - b.id);
+  });
+}
+
+function NeedsAttention({ orders, onSelectOrder }) {
+  const groups = [
+    { title: "Ready to ship", orders: getAttentionOrders(orders, "Printed") },
+    { title: "Waiting to start", orders: getAttentionOrders(orders, "Not Started") },
+  ];
+
+  return (
+    <section className="attention-panel" aria-labelledby="attention-title">
+      <h2 id="attention-title">Needs attention</h2>
+      <div className="attention-groups">
+        {groups.map(({ title, orders: group }) => (
+          <div className="summary-card attention-group" key={title}>
+            <h3>{title} ({group.length})</h3>
+            {group.length === 0 ? (
+              <div>No orders</div>
+            ) : (
+              <ul>
+                {group.map((order) => (
+                  <li key={order.id}>
+                    <button
+                      type="button"
+                      className="attention-order-link"
+                      onClick={() => onSelectOrder(order)}
+                    >
+                      #{order.order_number}
+                    </button>
+                    <span>{order.customer}</span>
+                    <span className="attention-date">
+                      {orderDay(order.created_at) ?? "No date"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function App() {
   // Authentication
   const [token, setToken] = useState(null);
@@ -347,6 +396,24 @@ function App() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [sortBy, setSortBy] = useState("newest");
+  const [focusedOrderId, setFocusedOrderId] = useState(null);
+
+  function showAttentionOrder(order) {
+    setSearchTerm(String(order.order_number));
+    setStatusFilter("All");
+    setFocusedOrderId(order.id);
+  }
+
+  useEffect(() => {
+    if (focusedOrderId === null) return;
+
+    const row = document.getElementById(`order-row-${focusedOrderId}`);
+    if (row) {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "nearest" });
+    }
+    setFocusedOrderId(null);
+  }, [focusedOrderId]);
 
   function handleSessionExpired() {
     setToken(null);
@@ -705,6 +772,8 @@ function App() {
             </div>
           </section>
 
+          <NeedsAttention orders={orders} onSelectOrder={showAttentionOrder} />
+
           <section className="order-form">
             <h2>Add New Order</h2>
 
@@ -834,7 +903,7 @@ function App() {
                     </tr>
                   ) : (
                     filteredOrders.map((order) => (
-                      <tr key={order.id}>
+                      <tr key={order.id} id={`order-row-${order.id}`} tabIndex={-1}>
                         <td className="order-id">#{order.order_number}</td>
                         <td>{order.customer}</td>
 
