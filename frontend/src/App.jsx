@@ -340,15 +340,99 @@ function getAttentionOrders(orders, status) {
   });
 }
 
-function NeedsAttention({ orders, onSelectOrder }) {
+function NeedsAttention({ orders, onSelectOrder, onUpdateStatus }) {
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewed, setReviewed] = useState([]);
+  const [saving, setSaving] = useState(false);
   const groups = [
-    { title: "Ready to ship", orders: getAttentionOrders(orders, "Printed") },
-    { title: "Waiting to start", orders: getAttentionOrders(orders, "Not Started") },
+    {
+      title: "Ready to ship",
+      orders: getAttentionOrders(orders, "Printed"),
+      nextStatus: "Shipped",
+      action: "Mark as shipped",
+    },
+    {
+      title: "Waiting to start",
+      orders: getAttentionOrders(orders, "Not Started"),
+      nextStatus: "Printing",
+      action: "Start printing",
+    },
   ];
+
+  const queue = groups.flatMap(({ orders: group, nextStatus, action }) =>
+    group.map((order) => ({ order, nextStatus, action }))
+  );
+  const reviewedIds = new Set(reviewed);
+  const remaining = queue.filter(({ order }) => !reviewedIds.has(order.id));
+  const next = remaining[0];
+
+  function startReview() {
+    setReviewed([]);
+    setReviewing(true);
+  }
+
+  async function confirmReviewAction({ order, nextStatus }) {
+    if (!window.confirm(`Change order #${order.order_number} to ${nextStatus}?`)) {
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (await onUpdateStatus(order.id, nextStatus)) {
+        setReviewed((previous) => [...previous, order.id]);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <section className="attention-panel" aria-labelledby="attention-title">
-      <h2 id="attention-title">Needs attention</h2>
+      <div className="orders-heading">
+        <h2 id="attention-title">Needs attention</h2>
+        <button
+          type="button"
+          className="logout-button"
+          onClick={reviewing ? () => setReviewing(false) : startReview}
+          disabled={saving || (!reviewing && queue.length === 0)}
+        >
+          {reviewing ? "Close review" : "Review today’s orders"}
+        </button>
+      </div>
+      {reviewing && (
+        <div className="order-form" aria-label="Order review">
+          <h2 aria-live="polite">
+            {next ? `${remaining.length} left to review` : "Review complete"}
+          </h2>
+          {next && (
+            <>
+              <p key={next.order.id}>
+                <button
+                  type="button"
+                  className="attention-order-link"
+                  onClick={() => onSelectOrder(next.order)}
+                >
+                  #{next.order.order_number}
+                </button>
+                {" "}{next.order.customer} · {next.order.status}
+              </p>
+              <div className="order-filters">
+                <button type="button" disabled={saving} onClick={() => confirmReviewAction(next)}>
+                  {saving ? "Saving…" : next.action}
+                </button>
+                <button
+                  type="button"
+                  className="logout-button"
+                  disabled={saving}
+                  onClick={() => setReviewed((previous) => [...previous, next.order.id])}
+                >
+                  Skip for now
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
       <div className="attention-groups">
         {groups.map(({ title, orders: group }) => (
           <div className="summary-card attention-group" key={title}>
@@ -568,7 +652,7 @@ function App() {
 
       if (response.status === 401) {
         handleSessionExpired();
-        return;
+        return false;
       }
 
       if (!response.ok) {
@@ -585,9 +669,11 @@ function App() {
             : order
         )
       );
+      return true;
     } catch (error) {
       console.error(error);
       alert(error.message);
+      return false;
     }
   }
 
@@ -772,7 +858,11 @@ function App() {
             </div>
           </section>
 
-          <NeedsAttention orders={orders} onSelectOrder={showAttentionOrder} />
+          <NeedsAttention
+            orders={orders}
+            onSelectOrder={showAttentionOrder}
+            onUpdateStatus={updateStatus}
+          />
 
           <section className="order-form">
             <h2>Add New Order</h2>
