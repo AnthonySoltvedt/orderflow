@@ -13,7 +13,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import AwareDatetime, BaseModel, EmailStr, Field, ValidationError
-
+from backend.analytics import generate_insights
 from backend.auth import (
     hash_password,
     verify_password,
@@ -659,4 +659,59 @@ def delete_order(
             "customer": row[2],
             "status": row[3],
         },
+    }
+# BUSINESS ANALYTICS - SUMMARY
+
+@app.get("/analytics/summary")
+def get_analytics_summary(
+    user_id: int = Depends(get_current_user_id),
+):
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    COUNT(*),
+                    COUNT(*) FILTER (
+                        WHERE status != 'Shipped'
+                    ),
+                    COUNT(*) FILTER (
+                        WHERE status = 'Shipped'
+                    ),
+                    COALESCE(SUM(total_amount) FILTER (
+                        WHERE currency = 'GBP'
+                    ), 0),
+                    COALESCE(AVG(total_amount) FILTER (
+                        WHERE currency = 'GBP'
+                    ), 0),
+                    COUNT(total_amount) FILTER (
+                        WHERE currency = 'GBP'
+                    )
+                FROM orders
+                WHERE owner_id = %s
+                """,
+                (user_id,),
+            )
+
+            row = cursor.fetchone()
+
+    return {
+        "total_orders": row[0],
+        "pending_orders": row[1],
+        "completed_orders": row[2],
+        "total_revenue": str(round(row[3], 2)),
+        "average_order_value": str(round(row[4], 2)),
+        "priced_orders": row[5],
+        "currency": "GBP",
+    }
+# BUSINESS ANALYTICS - INSIGHTS
+
+@app.get("/analytics/insights")
+def get_analytics_insights(
+    user_id: int = Depends(get_current_user_id),
+):
+    summary = get_analytics_summary(user_id)
+
+    return {
+        "insights": generate_insights(summary)
     }

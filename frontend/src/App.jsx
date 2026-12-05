@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Insights from "./Insights";
 import Login from "./Login";
 import "./App.css";
 
@@ -802,7 +803,10 @@ function App() {
       </header>
 
       {page === "analytics" ? (
-        <Analytics orders={orders} loading={loadingOrders} />
+        <>
+  <Analytics orders={orders} loading={loadingOrders} />
+  <Insights token={token} orders={orders} />
+</>
       ) : (
         <>
           <section className="flow-welcome">
